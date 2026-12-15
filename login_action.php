@@ -1,53 +1,30 @@
 <?php
-// Tetapan HttpOnly pada kuki sesi sebelum session_start() (Langkah 6)
-if (session_status() === PHP_SESSION_NONE) {
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path'     => '/',
-        'secure'   => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on',
-        'httponly' => true,
-        'samesite' => 'Lax',
-    ]);
-    session_start();
-}
-
-// Tempoh tamat masa lalai: 900 saat (tukar kepada 10 untuk Langkah 5)
-define('TIMEOUT', 900);
-
+use function Dfp40443\load_users;
+require_once __DIR__ . '/session_guard.php';
+require_once __DIR__ . '/helpers.php';
 if ($_SERVER['REQUEST_METHOD'] !== 'POST') {
-    header('Location: login.php');
-    exit;
+ header('Location: login.php');
+ exit;
 }
-
-$email    = trim($_POST['email'] ?? '');
-$password = $_POST['password'] ?? '';
-
-$users = require __DIR__ . '/users.php';
-$matchedUser = null;
-
-foreach ($users as $user) {
-    if (strcasecmp($user['email'], $email) === 0) {
-        $matchedUser = $user;
-        break;
-    }
+// Validasi input pada pelayan | Validate input on the server
+$email = (string) filter_input(INPUT_POST, 'email', FILTER_VALIDATE_EMAIL);
+$password = (string) filter_input(INPUT_POST, 'password');
+try {
+ $users = load_users(__DIR__ . '/users.php');
+} catch (\RuntimeException $ex) {
+ // Butiran untuk pembangun sahaja | Details for developers only
+ error_log($ex->getMessage());
+ header('Location: login.php?error=system');
+ exit;
 }
-
-if (!$matchedUser || !password_verify($password, $matchedUser['password_hash'])) {
-    header('Location: login.php?error=1');
-    exit;
+$user = $users[$email] ?? null;
+if ($user && password_verify($password, $user['hash'])) {
+ session_regenerate_id(true); // ID sesi baharu selepas log masuk | new session ID
+ $_SESSION['authenticated'] = true;
+ $_SESSION['name'] = $user['name'];
+ $_SESSION['last_activity'] = time();
+ header('Location: dashboard.php');
+ exit;
 }
-
-// Jana semula Session ID baharu setiap kali berjaya log masuk (Langkah 6)
-session_regenerate_id(true);
-
-$_SESSION['user'] = [
-    'id'            => $matchedUser['id'],
-    'name'          => $matchedUser['name'],
-    'email'         => $matchedUser['email'],
-    'role'          => $matchedUser['role'],
-    'timeout'       => TIMEOUT,
-    'last_activity' => time(),
-];
-
-header('Location: dashboard.php');
+header('Location: login.php?error=invalid');
 exit;

@@ -1,46 +1,39 @@
 <?php
-if (session_status() === PHP_SESSION_NONE) {
-    session_set_cookie_params([
-        'lifetime' => 0,
-        'path'     => '/',
-        'secure'   => isset($_SERVER['HTTPS']) && $_SERVER['HTTPS'] === 'on',
-        'httponly' => true,
-        'samesite' => 'Lax',
-    ]);
-    session_start();
+
+const TIMEOUT = 900; // 15 menit sebelum sesi tamat
+
+date_default_timezone_set('Asia/Kuala_Lumpur');
+
+// Kuki sesi yang selamat
+session_set_cookie_params([
+    'httponly' => true,
+    'samesite' => 'Lax',
+    'secure' => !empty($_SERVER['HTTPS']),
+]);
+
+session_start();
+
+/** Tamatkan sesi sepenuhnya */
+function end_session(): void
+{
+    session_unset();
+    setcookie(session_name(), '', time() - 3600, '/');
+    session_destroy();
 }
 
-// Nilai rujukan TIMEOUT (samakan dengan login_action.php: 900 atau 10 semasa uji)
-$timeoutLimit = $_SESSION['user']['timeout'] ?? 900;
-
-// Kawalan laluan: jika belum log masuk, hantar semula ke login.php (Langkah 4)
-if (empty($_SESSION['user'])) {
-    header('Location: login.php');
-    exit;
-}
-
-// Semakan tamat masa sesi (Langkah 5)
-$lastActivity = $_SESSION['user']['last_activity'] ?? 0;
-if ((time() - $lastActivity) > $timeoutLimit) {
-    $_SESSION = [];
-
-    if (ini_get('session.use_cookies')) {
-        $params = session_get_cookie_params();
-        setcookie(
-            session_name(),
-            '',
-            time() - 42000,
-            $params['path'],
-            $params['domain'],
-            $params['secure'],
-            $params['httponly']
-        );
+/** Benarkan pengguna yang telah log masuk sahaja */
+function require_login(): void
+{
+    if (($_SESSION['authenticated'] ?? false) !== true) {
+        header('Location: login.php?error=login');
+        exit;
     }
 
-    session_destroy();
-    header('Location: login.php?timeout=1');
-    exit;
-}
+    if (time() - $_SESSION['last_activity'] > TIMEOUT) {
+        end_session();
+        header('Location: login.php?error=timeout');
+        exit;
+    }
 
-// Kemas kini masa aktiviti terakhir
-$_SESSION['user']['last_activity'] = time();
+    $_SESSION['last_activity'] = time();
+}
